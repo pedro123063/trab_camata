@@ -58,8 +58,9 @@ Ambiente: `pip install -r requirements.txt` (PyTorch com CUDA conforme o site do
 |---|---|---|
 | Ferramenta | Optuna, TPE (10 tentativas iniciais) + MedianPruner (aquecimento de 100 épocas) | como na prática de Optuna |
 | Tentativas | 60, todas com 400 épocas | acima do mínimo de 20; mesmo orçamento para todas |
-| Espaço | lr (10⁻⁴–10⁻², log), largura {128, 256, 512, 1024}, camadas 1–4, dropout 0–0,3, weight decay 10⁻⁶–10⁻¹ (log), lote {32, 64, 128}, r 8–128 (log) | sete hiperparâmetros, incluindo o número de modos |
+| Espaço | lr (10⁻⁴–10⁻², log), largura {128, 256, 512, 1024}, camadas 1–6, dropout 0–0,3, weight decay 10⁻⁶–10⁻¹ (log), lote {32, 64, 128}, r 8–128 (log) | sete hiperparâmetros, incluindo o número de modos |
 | Otimizador | AdamW + CosineAnnealingLR por passo | weight decay separado da atualização; agenda usada nas práticas |
+| Faixa de camadas | ampliada de 1–4 para 1–6 | na primeira busca as cinco melhores tentativas usaram 4 camadas, o limite da faixa; resultados da primeira busca guardados em `resultados_busca_camadas_1a4/` |
 | Primeira tentativa | configuração inicial na fila (`enqueue_trial`) | referência para saber se a busca melhorou |
 
 ## Etapa 6 — Treino final e teste
