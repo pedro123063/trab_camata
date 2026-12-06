@@ -6,8 +6,9 @@ a solução u(x₁, x₂) numa grade 64×64, para −∇·(ν∇u) = 1 em (0,1)�
 ## Ordem de execução
 
 1. `python recorte_darcy.py` → gera `darcy_recorte.h5` (uma vez).
-2. `surrogate_darcy.ipynb` → etapas 2 a 6; grava tudo em `resultados/`.
-3. `analise_darcy.ipynb` → tabelas e figuras a partir de `resultados/` (salva em `resultados/figuras/`).
+2. `surrogate_darcy.ipynb` → Parte 1 (etapas 1 a 6, grava tudo em `resultados/`) e Parte 2 (tabelas,
+   figuras e análise, salvas em `resultados/figuras/`). No Colab, o recorte é baixado do GitHub e o Optuna
+   é instalado automaticamente.
 
 Ambiente: `pip install -r requirements.txt` (PyTorch com CUDA conforme o site do PyTorch).
 
@@ -78,8 +79,3 @@ Ambiente: `pip install -r requirements.txt` (PyTorch com CUDA conforme o site do
 - Dados inteiros na GPU; lotes por `torch.randperm` a cada época (cada amostra uma vez por época).
 - Dentro do laço de treino só há tensores e arrays; o histórico é pré-alocado e o melhor estado
   é guardado como vetor (`parameters_to_vector`).
-
-## Em aberto
-
-- Juntar o notebook de análise ao principal para a entrega no Colab, se o professor exigir um único notebook.
-- Hospedar `darcy_recorte.h5` (Drive ou Kaggle Dataset) e baixar pelo link no início do notebook.
