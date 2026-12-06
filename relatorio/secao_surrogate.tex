@@ -1,5 +1,5 @@
 % Seção do relatório: modelo substitutivo (Darcy 2D)
-% Figuras lidas de resultados/figuras/ (gerado por analise_darcy.ipynb).
+% Figuras lidas de resultados/figuras/ (geradas por surrogate_darcy.ipynb).
 
 \section{Modelo substitutivo}
 \label{sec:surrogate}
@@ -15,29 +15,28 @@ $32\times32$ (vetor de 1024 valores) e devolve a pressão $u(x_1,x_2)$ numa grad
   \label{eq:darcy}
 \end{equation}
 
-O modelo combina uma base POD da saída com uma MLP que prevê os coeficientes dessa base. Todo o
-código está nos notebooks \texttt{surrogate\_darcy.ipynb} (etapas 2 a 6) e
-\texttt{analise\_darcy.ipynb} (tabelas e figuras); o recorte dos dados é gerado por
+O modelo combina uma base POD da saída com uma MLP que prevê os coeficientes dessa base. No
+teste, ele erra 6,7\% em média (erro relativo $L^2$), contra 25,3\% do baseline POD + regressão
+ridge. O código está em \texttt{surrogate\_darcy.ipynb}; o recorte dos dados é gerado por
 \texttt{recorte\_darcy.py}.
 
 % ---------------------------------------------------------------------------
 \subsection{Conjunto de dados}
 
-Usamos o conjunto Darcy 2D do PDEBench~\cite{takamoto2022pdebench}, arquivo
-\texttt{2D\_DarcyFlow\_beta1.0\_Train.hdf5} (DaRUS, versão~8, DOI 10.18419/darus-2986,
-licença CC~BY~4.0). O arquivo tem 10\,000 pares $(\nu,u)$ numa grade regular $128\times128$
-com pontos nos centros das células. Cada campo $\nu$ assume apenas dois valores, $0{,}1$ e
-$1{,}0$: uma região contínua de permeabilidade alta sobre um fundo de permeabilidade baixa
-(Figura~\ref{fig:amostras}). A integridade do arquivo foi conferida pelo MD5 publicado no
-repositório.
+Usamos um recorte de 1000 amostras do Darcy 2D do PDEBench~\cite{takamoto2022pdebench}, arquivo
+\texttt{2D\_DarcyFlow\_\allowbreak beta1.0\_\allowbreak Train.hdf5} (DaRUS, versão~8, DOI 10.18419/darus-2986). O
+arquivo original tem 10\,000 pares $(\nu,u)$ numa grade $128\times128$, com pontos nos centros
+das células, e 1,2~GB. A integridade foi conferida pelo MD5 publicado no repositório.
 
-Como o arquivo original tem 1,2~GB, trabalhamos com um recorte de 1000 amostras, sorteadas sem
-reposição (semente 2026), tomando um ponto a cada dois em cada direção ($128\to64$). A redução
-por passo mantém os valores produzidos pelo solver original, sem suavização, e $\nu$ continua
-binário. Algumas centenas de pares bastam para um problema 2D nessa resolução, e 1000 amostras
-mantêm o treino curto o suficiente para uma busca de hiperparâmetros completa. O recorte é
-gravado em HDF5 com a ficha da Tabela~\ref{tab:ficha} como atributos, incluindo os índices das
-amostras no arquivo original.
+Cada campo $\nu$ assume só dois valores, $0{,}1$ e $1{,}0$: uma região contínua de
+permeabilidade alta sobre um fundo de permeabilidade baixa (Figura~\ref{fig:amostras}). As
+amostras foram sorteadas sem reposição (semente 2026), tomando um ponto a cada dois em cada
+direção ($128\to64$). A redução por passo mantém os valores do solver original, sem suavização.
+
+Algumas centenas de pares bastam para um problema 2D nessa resolução, e 1000 amostras mantêm o
+treino curto o bastante para uma busca de hiperparâmetros completa. O recorte é gravado em HDF5
+com a ficha da Tabela~\ref{tab:ficha} como atributos, incluindo os índices das amostras no
+arquivo original.
 
 \begin{table}[htbp]
   \centering
@@ -46,6 +45,8 @@ amostras no arquivo original.
   \small
   \begin{tabular}{ll}
     \toprule
+    Item & Valor \\
+    \midrule
     Origem & PDEBench, Darcy 2D, $\beta=1$~\cite{takamoto2022pdebench} \\
     Equação & \eqref{eq:darcy}, Dirichlet homogêneo \\
     Domínio e malha & $(0,1)^2$; $64\times64$, centros das células, $\Delta x=1/64$ \\
@@ -83,105 +84,118 @@ amostras no arquivo original.
 \end{figure}
 
 O PDEBench não informa o custo por simulação; por isso, na Seção~\ref{sec:teste}, reportamos o
-tempo de inferência e o tempo de treino, sem a comparação com o solver.
+tempo de inferência e o de treino, sem a comparação com o solver.
 
 % ---------------------------------------------------------------------------
 \subsection{Divisão em treino, validação e teste}
 
-Cada par vem de um campo $\nu$ sorteado de forma independente, sem parâmetro físico contínuo e
-sem ordem temporal entre as amostras; não há, portanto, amostras quase repetidas que vazem
-informação de um conjunto para outro. Usamos o sorteio de amostras, que mede interpolação dentro
-da distribuição de geometrias do treino. A proporção é 70/15/15, ou seja, 700, 150 e 150
-amostras, com semente 2026. Os índices dos três conjuntos são salvos em
-\texttt{resultados.h5}, e o notebook verifica que as interseções são vazias e que a união cobre
-as 1000 amostras. As amostras de teste só são lidas do disco na etapa~6.
+Dividimos por sorteio de amostras, 70/15/15: 700 de treino, 150 de validação e 150 de teste, com
+semente 2026. Cada par vem de um campo $\nu$ sorteado de forma independente, sem parâmetro
+físico contínuo nem ordem temporal, então não há amostras quase repetidas que vazem informação
+entre os conjuntos. Essa divisão mede interpolação dentro da distribuição de geometrias do
+treino.
+
+Os índices dos três conjuntos ficam salvos em \texttt{resultados.h5}. O notebook verifica que as
+interseções são vazias e que a união cobre as 1000 amostras. As amostras de teste só são lidas
+do disco na etapa~6.
 
 % ---------------------------------------------------------------------------
-\subsection{Normalização}
+\subsection{Normalização e base POD}
 
-A entrada é tomada a cada dois pontos ($32\times32$), achatada e padronizada com uma média e um
-desvio globais do treino, $\tilde\nu=(\nu-\mu_\nu)/\sigma_\nu$, com $\mu_\nu=0{,}5460$ e
-$\sigma_\nu=0{,}4500$. Como $\nu$ só tem dois valores, um par $(\mu,\sigma)$ basta; o
-logaritmo, sugerido para permeabilidades que variam em ordens de grandeza, só trocaria os dois
-níveis por outros dois.
+\paragraph{Entrada.} $\nu$ é tomado a cada dois pontos ($32\times32$), achatado e padronizado com
+uma média e um desvio globais do treino: $\mu_\nu=0{,}5460$ e $\sigma_\nu=0{,}4500$. Como $\nu$
+só tem dois valores, um par $(\mu,\sigma)$ basta; o logaritmo só trocaria os dois níveis por
+outros dois.
 
-A saída é achatada em $M=4096$ valores e normalizada pelo campo médio do treino,
-$\bar{\mathbf u}$, e por um desvio global $\sigma_u=0{,}1181$ das flutuações:
+\paragraph{Saída.} $u$ é achatado em $M=4096$ valores e normalizado pelo campo médio do treino e
+por um desvio global das flutuações, $\sigma_u=0{,}1181$:
 \begin{equation}
-  \tilde{\mathbf u}=\frac{\mathbf u-\bar{\mathbf u}}{\sigma_u}.
+  \tilde{\mathbf u}=\frac{\mathbf u-\bar{\mathbf u}}{\sigma_u},
+  \qquad
+  \mathbf u=\sigma_u\tilde{\mathbf u}+\bar{\mathbf u}.
 \end{equation}
-Subtrair $\bar{\mathbf u}$ é a centralização usual antes da POD, e um desvio único preserva a
+Subtrair o campo médio é a centralização usual antes da POD, e um desvio único preserva a
 proporção entre os pontos do campo. Os parâmetros ficam salvos em \texttt{resultados.h5} e no
 checkpoint. A ida e volta no treino devolve os dados com erro máximo de $0$ na entrada e de
 $1{,}1\times10^{-16}$ na saída.
 
-\paragraph{Base POD.} A SVD do treino normalizado,
-$\tilde{\mathbf U}_{\text{treino}}=\mathbf A\boldsymbol\Sigma\boldsymbol\Phi^\top$, fornece os
-modos $\boldsymbol\phi_j$. Os coeficientes são escalados por $\sqrt M$,
+\paragraph{Base POD.} A SVD do treino normalizado fornece os modos $\boldsymbol\phi_j$. Os
+coeficientes são escalados por $\sqrt M$, de modo que a soma dos erros quadráticos nos
+coeficientes é o erro quadrático médio por ponto do campo normalizado:
 \begin{equation}
   c_j=\frac{\tilde{\mathbf u}\cdot\boldsymbol\phi_j}{\sqrt M},
   \qquad
-  \tilde{\mathbf u}\approx\sqrt M\sum_{j=1}^{r}c_j\,\boldsymbol\phi_j ,
+  \tilde{\mathbf u}\approx\sqrt M\sum_{j=1}^{r}c_j\,\boldsymbol\phi_j .
 \end{equation}
-de modo que $\sum_j(\hat c_j-c_j)^2$ é o erro quadrático médio por ponto do campo normalizado
-(sem a parte truncada). Nove modos concentram 99\% da energia, 40 modos 99,9\% e 144 modos
-99,99\% (Figura~\ref{fig:pod}). Na validação, a projeção exata em $r$ modos dá um erro relativo
-médio de 6,4\% para $r=8$, 2,5\% para $r=32$, 1,6\% para $r=64$ e 1,0\% para $r=128$: esse é o
-piso de erro de qualquer modelo que preveja apenas os coeficientes.
+Nove modos concentram 99\% da energia, 40 modos 99,9\% e 144 modos 99,99\%
+(Figura~\ref{fig:pod}). A projeção exata em $r$ modos é o piso de erro de qualquer modelo que
+preveja só os coeficientes (Tabela~\ref{tab:truncamento}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Erro relativo médio na validação da projeção exata em $r$ modos.}
+  \label{tab:truncamento}
+  \small
+  \begin{tabular}{lccccc}
+    \toprule
+    $r$ & 8 & 16 & 32 & 64 & 128 \\
+    \midrule
+    Erro & 6,4\% & 4,1\% & 2,5\% & 1,6\% & 1,0\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{resultados/figuras/espectro_pod.png}
   \caption{Valores singulares do treino normalizado e energia descartada em função do posto,
-  com os postos usados pela MLP e pelo baseline.}
+  com os postos usados pela MLP (59) e pelo baseline (128).}
   \label{fig:pod}
 \end{figure}
 
 % ---------------------------------------------------------------------------
 \subsection{Arquitetura e baseline}
 
-\paragraph{Modelo: POD + MLP.} A saída é um campo grande que a SVD comprime bem, enquanto a
-entrada é um campo binário com interfaces bruscas, que a POD comprime mal. Por isso a entrada
-entra direto na rede, e só a saída é reduzida: uma MLP leva os 1024 valores de $\tilde\nu$ aos
-$r$ coeficientes POD, no esquema de~\cite{hesthaven2018pod}. As camadas ocultas são densas, com
-ativação GELU~\cite{hendrycks2016gelu} e dropout; a camada de saída é linear. A perda de treino é
-o erro quadrático nos coeficientes,
-$\mathcal L=\tfrac1B\sum_{k}\sum_{j}(\hat c_{kj}-c_{kj})^2$, minimizada com
-AdamW~\cite{loshchilov2019adamw} e taxa de aprendizado em cosseno~\cite{loshchilov2017sgdr}.
-A configuração final tem 5\,308\,475 parâmetros treináveis.
+\paragraph{Modelo: POD + MLP.} A saída é um campo grande que a SVD comprime bem; a entrada é um
+campo binário com interfaces bruscas, que a POD comprime mal. Por isso só a saída é reduzida:
+uma MLP leva os 1024 valores de $\nu$ normalizado aos $r$ coeficientes POD, como na aula de SVD
+e POD da disciplina~\cite{dcc089}. As camadas ocultas são densas, com GELU e dropout, e a saída
+é linear. A perda é o erro quadrático nos coeficientes, minimizada com AdamW e taxa de
+aprendizado em cosseno, como nas aulas de otimizadores e de operadores~\cite{dcc089}. A
+configuração final tem 5\,308\,475 parâmetros treináveis.
 
-\paragraph{Baseline: POD + regressão ridge.} Os mesmos $r$ coeficientes são uma função afim da
-mesma entrada, ajustada por mínimos quadrados com penalidade $\lambda$~\cite{hoerl1970ridge}:
+\paragraph{Baseline: POD + regressão ridge.} Os mesmos coeficientes são uma função afim da mesma
+entrada, ajustada por mínimos quadrados com penalidade $\lambda$, com $\mathbf X$ e $\mathbf C$
+centrados pelas médias do treino:
 \begin{equation}
   \mathbf W=\big(\mathbf X_c^\top\mathbf X_c+\lambda\mathbf I\big)^{-1}\mathbf X_c^\top\mathbf C_c,
   \qquad
-  \mathbf b=\bar{\mathbf c}-\bar{\mathbf x}^\top\mathbf W,
+  \mathbf b=\bar{\mathbf c}-\bar{\mathbf x}^\top\mathbf W .
 \end{equation}
-com $\mathbf X_c$ e $\mathbf C_c$ centrados pelas médias do treino. Com 1024 entradas e 700
-amostras, o sistema sem penalidade é mal condicionado. Escolhemos $\lambda$ numa grade de
-$10^{-2}$ a $10^{4}$ (13 valores, escala logarítmica) e $r\in\{8,16,24,32,48,64,96,128\}$ pelo
-erro na validação. O melhor par é $\lambda=10^{3}$ e $r=128$ ($E_{\text{val}}=21{,}5\%$), com
-131\,200 parâmetros. O número de modos quase não altera o resultado; quem o define é $\lambda$.
-Como modelo e baseline compartilham entrada, base POD e alvo, a diferença entre eles mede o
-ganho da não linearidade.
+Com 1024 entradas e 700 amostras, o sistema sem penalidade é mal condicionado. Escolhemos
+$\lambda$ entre $10^{-2}$ e $10^{4}$ (13 valores, escala logarítmica) e
+$r\in\{8,16,24,32,48,64,96,128\}$ pelo erro na validação. O melhor par é $\lambda=10^{3}$ e
+$r=128$ (erro de validação 21,5\%), com 131\,200 parâmetros. O número de modos quase não muda o
+resultado; quem o define é $\lambda$. Como modelo e baseline compartilham entrada, base POD e
+alvo, a diferença entre eles mede o ganho da não linearidade.
 
 \paragraph{Métrica de seleção.} Declarada antes da busca: o erro relativo $L^2$ médio na
-validação, na escala física,
+validação, na escala física. Ela inclui o truncamento da POD, o que permite comparar tentativas
+com números de modos diferentes.
 \begin{equation}
   E_{\text{val}}=\frac{1}{n_{\text{val}}}\sum_{k=1}^{n_{\text{val}}}
   \frac{\lVert\hat{\mathbf u}_k-\mathbf u_k\rVert_2}{\lVert\mathbf u_k\rVert_2}.
 \end{equation}
-Ela inclui o erro de truncamento da POD, o que permite comparar tentativas com números de modos
-diferentes.
 
 % ---------------------------------------------------------------------------
-\subsection{Estudo de hiperparâmetros}
+\subsection{Busca de hiperparâmetros}
 
-A busca usou Optuna~\cite{akiba2019optuna} com o amostrador TPE~\cite{bergstra2011tpe} (dez
-tentativas aleatórias iniciais) e \textit{pruning} pela mediana (sem cortes nas primeiras 100
-épocas). Foram 60 tentativas, todas com o mesmo orçamento de 400 épocas, e a primeira foi uma
-configuração de referência fixada à mão. O valor de cada tentativa é o menor $E_{\text{val}}$
-ao longo das épocas. A Tabela~\ref{tab:espaco} mostra o espaço de busca.
+A busca escolheu uma MLP de 5 camadas ocultas com largura 1024 e 59 modos POD, com erro de
+validação de 5,95\%. Usamos Optuna, como na aula de hiperparâmetros~\cite{dcc089}, com o
+amostrador TPE (dez tentativas aleatórias iniciais) e \textit{pruning} pela mediana, sem cortes
+nas primeiras 100 épocas. Foram 60 tentativas, todas com o mesmo orçamento de 400 épocas; a
+primeira foi uma configuração de referência fixada à mão. O valor de cada tentativa é o menor
+erro de validação ao longo das épocas. A Tabela~\ref{tab:espaco} mostra o espaço de busca.
 
 \begin{table}[htbp]
   \centering
@@ -192,38 +206,41 @@ ao longo das épocas. A Tabela~\ref{tab:espaco} mostra o espaço de busca.
     \toprule
     Hiperparâmetro & Faixa & Escala \\
     \midrule
-    taxa de aprendizado & $10^{-4}$ a $10^{-2}$ & logarítmica \\
-    largura das camadas ocultas & 128, 256, 512, 1024 & categórica \\
-    número de camadas ocultas & 1 a 6 & inteira \\
-    dropout & 0 a 0,3 & linear \\
-    \textit{weight decay} & $10^{-6}$ a $10^{-1}$ & logarítmica \\
-    tamanho do lote & 32, 64, 128 & categórica \\
-    número de modos $r$ & 8 a 128 & inteira, logarítmica \\
+    Taxa de aprendizado & $10^{-4}$ a $10^{-2}$ & logarítmica \\
+    Largura das camadas ocultas & 128, 256, 512, 1024 & categórica \\
+    Número de camadas ocultas & 1 a 6 & inteira \\
+    Dropout & 0 a 0,3 & linear \\
+    \textit{Weight decay} & $10^{-6}$ a $10^{-1}$ & logarítmica \\
+    Tamanho do lote & 32, 64, 128 & categórica \\
+    Número de modos $r$ & 8 a 128 & inteira, logarítmica \\
     \bottomrule
   \end{tabular}
 \end{table}
 
 Numa primeira busca, com 1 a 4 camadas, as cinco melhores tentativas usaram 4 camadas, o limite
-da faixa ($E_{\text{val}}=6{,}38\%$). Ampliamos a faixa para 1 a 6 e repetimos a busca, que é a
-reportada aqui: o melhor ficou com 5 camadas, dentro da faixa, com
-$E_{\text{val}}=5{,}95\%$. O ganho foi pequeno (0,4 ponto percentual no teste) para 11 vezes
-mais parâmetros, e todas as cinco melhores tentativas ficaram entre 5,95\% e 5,99\%
-(Tabela~\ref{tab:top5}). A largura escolhida, 1024, é o maior valor da faixa.
+da faixa (erro de validação de 6,38\%). Ampliamos a faixa para 1 a 6 e repetimos a busca, que é
+a reportada aqui. O melhor ficou com 5 camadas, dentro da faixa, mas o ganho foi pequeno: 0,4
+ponto percentual no teste, para 11 vezes mais parâmetros. A largura escolhida, 1024, é o maior
+valor da faixa.
+
+Das 60 tentativas, 51 foram completas e 9 interrompidas pelo \textit{pruning}; a busca levou
+25,8~min. As cinco melhores, todas com lote 64, ficaram entre 5,95\% e 5,99\%
+(Tabela~\ref{tab:top5}). A configuração escolhida é a tentativa 58.
 
 \begin{table}[htbp]
   \centering
   \caption{As cinco melhores tentativas (todas com lote 64).}
   \label{tab:top5}
   \small
-  \begin{tabular}{rcccccc}
+  \begin{tabular}{rccccccc}
     \toprule
-    Tentativa & taxa & largura & camadas & dropout & \textit{weight decay} & $r$ \; / \; $E_{\text{val}}$ \\
+    Tentativa & Taxa & Largura & Camadas & Dropout & \textit{Weight decay} & $r$ & $E_{\text{val}}$ \\
     \midrule
-    58 & $2{,}23\times10^{-4}$ & 1024 & 5 & 0,009 & $1{,}18\times10^{-3}$ & 59 \; / \; 5,945\% \\
-    46 & $2{,}13\times10^{-4}$ & 1024 & 5 & 0,003 & $3{,}89\times10^{-3}$ & 59 \; / \; 5,949\% \\
-    56 & $1{,}18\times10^{-4}$ & 1024 & 5 & 0,009 & $5{,}57\times10^{-3}$ & 58 \; / \; 5,969\% \\
-    57 & $1{,}09\times10^{-4}$ & 1024 & 5 & 0,007 & $2{,}96\times10^{-3}$ & 61 \; / \; 5,972\% \\
-    53 & $1{,}77\times10^{-4}$ & 1024 & 5 & 0,009 & $1{,}75\times10^{-3}$ & 49 \; / \; 5,989\% \\
+    58 & $2{,}23\times10^{-4}$ & 1024 & 5 & 0,009 & $1{,}18\times10^{-3}$ & 59 & 5,945\% \\
+    46 & $2{,}13\times10^{-4}$ & 1024 & 5 & 0,003 & $3{,}89\times10^{-3}$ & 59 & 5,949\% \\
+    56 & $1{,}18\times10^{-4}$ & 1024 & 5 & 0,009 & $5{,}57\times10^{-3}$ & 58 & 5,969\% \\
+    57 & $1{,}09\times10^{-4}$ & 1024 & 5 & 0,007 & $2{,}96\times10^{-3}$ & 61 & 5,972\% \\
+    53 & $1{,}77\times10^{-4}$ & 1024 & 5 & 0,009 & $1{,}75\times10^{-3}$ & 49 & 5,989\% \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -231,42 +248,38 @@ mais parâmetros, e todas as cinco melhores tentativas ficaram entre 5,95\% e 5,
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{resultados/figuras/busca_optuna.png}
-  \caption{Histórico da busca (esquerda) e $E_{\text{val}}$ por época em cada tentativa
-  (direita; tracejado indica tentativa interrompida por \textit{pruning}).}
+  \caption{Histórico da busca (esquerda) e erro de validação por época em cada tentativa
+  (direita; tracejado indica tentativa interrompida pelo \textit{pruning}).}
   \label{fig:busca}
 \end{figure}
-
-Das 60 tentativas, 51 foram completas e 9 interrompidas. A busca levou 25,7~min. A
-configuração escolhida é a tentativa 58: taxa $2{,}23\times10^{-4}$, largura 1024, 5 camadas,
-dropout 0,009, \textit{weight decay} $1{,}18\times10^{-3}$, lote 64 e $r=59$.
 
 % ---------------------------------------------------------------------------
 \subsection{Treino final e avaliação no teste}
 \label{sec:teste}
 
-O modelo foi retreinado com a configuração escolhida e o mesmo orçamento de 400 épocas, e os
-pesos da época de menor $E_{\text{val}}$ (época 290, $E_{\text{val}}=5{,}95\%$) foram mantidos.
-O retreino reproduziu exatamente o valor da tentativa 58. As curvas da
-Figura~\ref{fig:curvas} não mostram sobreajuste: a validação se estabiliza quando a taxa de
-aprendizado do cosseno se aproxima de zero. Só então o teste foi lido do disco e avaliado uma
-única vez (Tabela~\ref{tab:metricas}).
+No teste, a MLP erra 6,7\% em média, quase quatro vezes menos que o baseline (25,3\%). O modelo
+foi retreinado com a configuração escolhida e o mesmo orçamento de 400 épocas, mantendo os pesos
+da época de menor erro de validação (época 290, 5,95\%). O retreino reproduziu exatamente o valor
+da tentativa 58. As curvas da Figura~\ref{fig:curvas} não mostram sobreajuste: a validação se
+estabiliza quando a taxa de aprendizado do cosseno se aproxima de zero. Só então o teste foi lido
+do disco e avaliado, uma única vez (Tabela~\ref{tab:metricas}).
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{resultados/figuras/curvas_treino_final.png}
-  \caption{Perda de treino nos coeficientes (esquerda) e $E_{\text{val}}$ (direita) no treino
+  \caption{Perda de treino nos coeficientes (esquerda) e erro de validação (direita) no treino
   final; a linha tracejada marca os pesos escolhidos.}
   \label{fig:curvas}
 \end{figure}
 
 \begin{table}[htbp]
   \centering
-  \caption{Métricas no teste (150 amostras), na escala física; $u$ é adimensional.}
+  \caption{Métricas nas 150 amostras de teste, na escala física ($u$ é adimensional).}
   \label{tab:metricas}
   \small
   \begin{tabular}{lcccccc}
     \toprule
-    Modelo & MAE & RMSE & erro máx. & $\varepsilon$ médio & $\varepsilon$ mediano & $R^2$ \\
+    Modelo & MAE & RMSE & Erro máximo & $\varepsilon$ médio & $\varepsilon$ mediano & $R^2$ \\
     \midrule
     POD + MLP & 0,0124 & 0,0313 & 0,432 & 6,70\% & 5,01\% & 0,952 \\
     POD + ridge (baseline) & 0,0335 & 0,0591 & 0,606 & 25,30\% & 20,24\% & 0,827 \\
@@ -274,11 +287,10 @@ aprendizado do cosseno se aproxima de zero. Só então o teste foi lido do disco
   \end{tabular}
 \end{table}
 
-A MLP reduz o erro relativo médio de 25,3\% para 6,7\%, quase quatro vezes, e o MAE de 0,033
-para 0,012. O histograma da Figura~\ref{fig:histograma} mostra a diferença na distribuição: a
-MLP concentra a maior parte das amostras abaixo de 10\%, enquanto o baseline se espalha entre
-10\% e 50\% e tem alguns casos acima de 100\%. A Figura~\ref{fig:casos} mostra as amostras de
-menor (1,8\%), mediano (5,0\%) e maior erro (44,9\%).
+No histograma do erro por amostra (Figura~\ref{fig:histograma}), a MLP concentra a maior parte
+das amostras abaixo de 10\%, enquanto o baseline se espalha entre 10\% e 50\%, com alguns casos
+acima de 100\%. As amostras de menor, mediano e maior erro da MLP (Figura~\ref{fig:casos}) têm
+$\varepsilon$ de 1,8\%, 5,0\% e 44,9\%.
 
 \begin{figure}[htbp]
   \centering
@@ -295,44 +307,52 @@ menor (1,8\%), mediano (5,0\%) e maior erro (44,9\%).
   \label{fig:casos}
 \end{figure}
 
-\paragraph{Tempo.} Numa GPU NVIDIA RTX 4070 SUPER, em precisão dupla, a inferência (normalização,
-rede e reconstrução do campo) leva 0,028~ms por amostra quando as 150 amostras do teste são
-processadas juntas e 0,92~ms para uma amostra isolada. O treino total, somando a busca e o treino
-final, levou 26,2~min. Como o PDEBench não publica o custo do solver, não há comparação direta
-com o tempo de uma simulação.
+\paragraph{Tempo.} Numa GPU NVIDIA RTX 4070 SUPER, em precisão dupla, a inferência
+(normalização, rede e reconstrução do campo) leva 0,026~ms por amostra quando as 150 amostras
+são processadas juntas e 0,54~ms para uma amostra isolada. O treino total, somando a busca e o
+treino final, levou 26,3~min. Como o PDEBench não publica o custo do solver, não há comparação
+direta com o tempo de uma simulação.
 
-\paragraph{Ambiente.} Resultados obtidos localmente com Python 3.14.3, PyTorch
-2.14.1 (CUDA 13.0)~\cite{paszke2019pytorch}, NumPy 2.5.5, h5py 3.16.0 e Optuna 5.1.0, com
-sementes fixas. O notebook roda sem alterações no Colab. A divisão, a normalização, a POD e o
-baseline são determinísticos; o treino da MLP pode variar ligeiramente entre GPUs diferentes.
+\paragraph{Ambiente.} Resultados obtidos localmente com Python 3.14.3, PyTorch 2.14.1 com
+CUDA 13.0, NumPy 2.5.5, h5py 3.16.0 e Optuna 5.1.0, com sementes fixas. O notebook roda sem
+alterações no Colab. A divisão, a normalização, a POD e o baseline são determinísticos; o treino
+da MLP pode variar um pouco entre GPUs diferentes.
 
 % ---------------------------------------------------------------------------
 \subsection{Análise}
 
-\paragraph{Onde o modelo erra.} % PREENCHER com a saída da etapa 7 de analise_darcy.ipynb
-O pior caso do teste ($\varepsilon=44{,}9\%$) tem uma região pequena com $\nu=1$: quase todo o
-domínio tem permeabilidade baixa, e a pressão chega a 0,55, contra cerca de 0,2 nas amostras
-típicas. A MLP superestima o campo inteiro nessa amostra.
-\textbf{[A CONFIRMAR: correlação entre $\varepsilon_k$ e a fração do domínio com $\nu=1$;
-quantas amostras de treino têm fração tão baixa quanto a do pior caso; erro médio por quartil
-da fração.]}
+O limite do modelo está no mapa de $\nu$ para os coeficientes, não no tamanho da rede nem na
+base POD.
 
-\paragraph{RMSE e MAE.} \textbf{[A CONFIRMAR: razão RMSE/MAE.]} Para a MLP, o RMSE é cerca de
-2,5 vezes o MAE: poucos pontos concentram erros grandes, nas amostras de pior caso.
+\paragraph{Onde o modelo erra.} O erro cresce quando a região com $\nu=1$ é pequena: a
+correlação entre $\varepsilon_k$ e a fração do domínio com $\nu=1$ é de $-0{,}42$. No quartil de
+menor fração, a MLP erra 10,9\% em média, contra 4,8\% a 5,9\% nos outros três. Com pouca
+permeabilidade alta, a pressão sobe: as 10 piores amostras têm fração média de 0,21 e pico médio
+de $u$ igual a 0,63, quase o dobro da média do teste (0,33). O pior caso ($\varepsilon=44{,}9\%$)
+tem fração 0,155, e a MLP superestima o campo inteiro. Esse regime não é raro no treino (61 das
+700 amostras têm fração igual ou menor), mas cobre uma faixa larga de picos de pressão com poucos
+exemplos. O baseline erra de outro jeito: seu pior quartil é o de fração alta (37,2\%), e a
+correlação é positiva ($+0{,}26$).
 
-\paragraph{Física da previsão.} \textbf{[A CONFIRMAR: valores na borda e pontos negativos.]}
-Nos casos de erro baixo, o erro absoluto tem um padrão ondulado que acompanha as interfaces de
-$\nu$: é o efeito do truncamento em 59 modos, que suaviza as mudanças bruscas de gradiente nas
-interfaces.
+\paragraph{Erros concentrados.} O RMSE da MLP é 2,5 vezes o MAE: poucos pontos, nas amostras de
+pior caso, concentram os erros grandes. Nas amostras de erro baixo, o erro absoluto tem um padrão
+ondulado que acompanha as interfaces de $\nu$; é o truncamento em 59 modos, que suaviza as
+mudanças bruscas de gradiente.
+
+\paragraph{Física da previsão.} A referência é positiva em todos os pontos, e a MLP quase
+sempre também: só 0,007\% dos pontos previstos são negativos, com mínimo de $-0{,}004$. No
+baseline, 2,7\% dos pontos são negativos, com mínimo de $-0{,}054$. Na primeira e na última linha
+e coluna da grade, que ficam a meia célula do contorno onde $u=0$, o $|u|$ médio previsto pela MLP
+(0,0183) coincide com o da referência (0,0183). Nenhuma amostra do teste tem norma próxima de zero
+(a menor é 3,3), então $\varepsilon_k$ está bem definido em todas.
 
 \paragraph{Generalização.} A divisão por sorteio mede interpolação dentro da distribuição de
-geometrias do treino; não medimos extrapolação para outros valores de $\beta$ ou outros
+geometrias do treino. Não medimos extrapolação para outros valores de $\beta$ nem outros
 contrastes de permeabilidade.
 
-\paragraph{O que mudaríamos.} O erro da MLP (5,95\%) está bem acima do piso da POD para
-$r=59$ (cerca de 1,7\%), e ampliar a rede de 0,47 para 5,3 milhões de parâmetros reduziu o erro
-em apenas 0,4 ponto: o limite está no mapa de $\nu$ para os coeficientes, não no tamanho da
-rede nem na base. Com mais tempo, usaríamos a entrada em $64\times64$, que preserva as
-interfaces, e uma arquitetura que explore a estrutura espacial (U-Net ou FNO~\cite{li2021fno}),
-indicadas para campo $\to$ campo em grade regular. Mais amostras com pouca área de $\nu=1$
-também devem reduzir o pior caso.
+\paragraph{O que mudaríamos.} O erro da MLP (5,95\% na validação) está bem acima do piso da POD
+com 59 modos (cerca de 1,7\%), e ampliar a rede de 0,47 para 5,3 milhões de parâmetros reduziu o
+erro em só 0,4 ponto. Com mais tempo, usaríamos a entrada em $64\times64$, que preserva as
+interfaces, e uma arquitetura que explore a estrutura espacial, como U-Net ou FNO, vistas na aula
+de arquiteturas e operadores~\cite{dcc089}. Mais amostras com pouca área de $\nu=1$ também devem
+reduzir o pior caso.

@@ -13,12 +13,6 @@ PASSO_ESPACIAL = 2
 SEMENTE_RECORTE = 2026
 BETA = 1.0
 
-CITACAO = ("Takamoto, M.; Praditia, T.; Leiteritz, R.; MacKinlay, D.; Alesiani, F.; "
-           "Pflüger, D.; Niepert, M. (2022). PDEBench Datasets. DaRUS, V8. "
-           "https://doi.org/10.18419/darus-2986")
-ARTIGO = ("Takamoto, M. et al. PDEBench: An extensive benchmark for scientific "
-          "machine learning. NeurIPS 2022, Datasets and Benchmarks Track.")
-
 
 def md5_arquivo(caminho, tamanho_bloco=2**24):
     # MD5 do arquivo, lido em blocos
@@ -56,8 +50,6 @@ print("valores distintos de nu:", np.unique(nu))
 
 with h5py.File(CAMINHO_RECORTE, "w") as f:
     f.attrs["titulo"] = "Recorte do Darcy 2D (beta = 1) do PDEBench"
-    f.attrs["citacao_conjunto"] = CITACAO
-    f.attrs["citacao_artigo"] = ARTIGO
     f.attrs["doi"] = "10.18419/darus-2986"
     f.attrs["licenca"] = "CC BY 4.0"
     f.attrs["arquivo_original"] = CAMINHO_ORIGINAL.name
